@@ -8,12 +8,17 @@ use Illuminate\Support\Facades\Auth;
 
 class CalculatorHistoryController extends Controller
 {
-    /** Return only the authenticated user's calculator history. */
-    public function index()
+    /** Return only the authenticated user's calculator history (optionally filtered by project_id). */
+    public function index(Request $request)
     {
+        $query = CalculatorHistory::where('user_id', Auth::id());
+
+        if ($request->filled('project_id')) {
+            $query->where('project_id', (string) $request->input('project_id'));
+        }
+
         return response()->json(
-            CalculatorHistory::where('user_id', Auth::id())
-                ->orderByDesc('created_at')
+            $query->orderByDesc('created_at')
                 ->get()
                 ->map(fn ($item) => $this->serializeHistory($item))
         );
@@ -58,7 +63,8 @@ class CalculatorHistoryController extends Controller
             'result'          => $item->result,
             'input_json'      => $item->input_json ?? [],
             'output_json'     => $item->output_json ?? [],
-            'project_id'      => $item->project_id,
+            'project_id'      => $item->project_id ? (string) $item->project_id : null,
+            'created_at'      => $item->created_at?->toISOString() ?? now()->toISOString(),
         ];
     }
 }

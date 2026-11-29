@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   // Category 1: Molecular Biology
@@ -88,7 +88,9 @@ import {
   Scissors,
   Microscope,
   Binary,
-  BookOpen
+  BookOpen,
+  Eye,
+  Calendar,
 } from 'lucide-react';
 
 export default function CalculatorsPage({ defaultProjectId = null, embedded = false }) {
@@ -99,6 +101,13 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
   const [selectedCalc, setSelectedCalc] = useState('dna_rna_conc');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState('calculator'); // 'calculator' | 'ledger'
+
+  // Project Scoping
+  const [selectedProjectId, setSelectedProjectId] = useState(defaultProjectId || (projects?.[0]?.id ? String(projects[0].id) : ''));
+  const [ledgerProjectFilter, setLedgerProjectFilter] = useState(defaultProjectId ? String(defaultProjectId) : 'all');
+
+  // Selected calculation for Detailed View modal
+  const [viewingDetailItem, setViewingDetailItem] = useState(null);
 
   // Results & Errors
   const [calcResult, setCalcResult] = useState(null);
@@ -112,6 +121,15 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
   const [saveProjectId, setSaveProjectId] = useState(defaultProjectId || '');
   const [saveEntryId, setSaveEntryId] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Sync defaultProjectId if provided
+  useEffect(() => {
+    if (defaultProjectId) {
+      setSelectedProjectId(String(defaultProjectId));
+      setSaveProjectId(String(defaultProjectId));
+      setLedgerProjectFilter(String(defaultProjectId));
+    }
+  }, [defaultProjectId]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 1. MOLECULAR BIOLOGY STATES
@@ -513,6 +531,7 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
   const openSaveModal = (calcName) => {
     setSaveCalcName(calcName);
     setSaveCalcNotes('');
+    setSaveProjectId(selectedProjectId || defaultProjectId || (projects?.[0]?.id ? String(projects[0].id) : ''));
     setSavedSuccess(false);
     setSaveModalOpen(true);
   };
@@ -522,27 +541,68 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
     e.preventDefault();
     if (!calcResult) return;
 
+    const chosenProjId = saveProjectId || selectedProjectId || defaultProjectId;
+    const associatedProj = (projects || []).find(p => String(p.id) === String(chosenProjId));
+
+    // Capture current calculator state for complete reproducibility
+    const inputSnapshot = {
+      selectedCalc,
+      activeCategory,
+      notes: saveCalcNotes || '',
+      entry_id: saveEntryId ? String(saveEntryId) : null,
+      timestamp: new Date().toISOString(),
+      projectName: associatedProj ? `${associatedProj.code} - ${associatedProj.name}` : null,
+      rawInputs: {
+        dnaA260, dnaDil, dnaPath, dnaNucleicType, dnaA280, dnaA230,
+        naDilC1, naDilC2, naDilV2, naDilConcUnit, naDilVolUnit,
+        molTarget, molMass, molMassUnit, molMw, molVol, molVolUnit, molMolarity, molMolUnit,
+        copyMassNg, copyLengthBp, copyType,
+        tfCfu, tfDnaMassNg, tfRecVol, tfPlateVol, tfDil,
+        seqTmInput, reconNmol, reconConc, reconAmountUnit, reconConcUnit,
+        pDilC1, pDilV1, pDilC2, pDilV2, pDilConcUnit, pDilVolUnit,
+        pcrTargetVol, pcrRxns, pcrExtra, pcrMaster2x, pcrFwdPrimer, pcrRevPrimer, pcrTemplate, pcrPolymerase, pcrDntp, pcrBuffer, pcrWater,
+        qpcrRxns, qpcrVol, qpcrExtra, lampRxns, lampVol, lampExtra,
+        tempDilC1, tempDilC2, tempDilV2,
+        ccCount1, ccCount2, ccCount3, ccCount4, ccDil, ccVol,
+        cvTotal, cvDead, sdTarget, sdVol, sdArea,
+        cdC1, cdC2, cdV2, moiCells, moiRatio, moiTiter,
+        mnTarget, mnMw, mnValence, mnMass, mnVol, mnMolarity,
+        c1v1C1, c1v1V1, c1v1C2, c1v1V2,
+        sdFactor, sdSteps, sdInitConc, sdStepVol,
+        psType, psSolute, psSolvent, psPercent,
+        phCurrent, phTarget, phVol, phBuffer,
+        rdDnaNg, rdEnzymeU, rdVol,
+        dlInsertBp, dlVectorBp, dlVectorNg, dlRatio,
+        ivrInsertBp, ivrVectorBp, ivrRatio,
+        dmmMass, dmmLength, dmmType,
+        agPercent, agVol,
+        pcA280, pcExtCoeff, pcMw, pcPath,
+        bcaStdAbs, bcaStdConc, bcaSampleAbs,
+        baStdAbs, baStdConc, baSampleAbs,
+        pdC1, pdC2, pdV2,
+        eaDeltaAbs, eaExtCoeff, eaVol, eaPath, eaTime,
+        statData, cvMean, cvStdDev,
+        hlMode, hlInitial, hlHalfLife, hlElapsed, hlRem, hlUnitTime,
+        ucVal, ucFrom, ucTo, ucType,
+      }
+    };
+
     addCalcHistory({
       type: activeCategory,
-      calculator_name: saveCalcName || selectedCalc,
+      calculator_name: saveCalcName || currentCalcDef?.name || selectedCalc,
       formula: calcResult.formula || calcResult.summary || 'Laboratory computation',
-      input: JSON.stringify(calcResult),
+      input: calcResult.summary || currentCalcDef?.desc || 'Computation',
       result: calcResult.summary || JSON.stringify(calcResult),
-      input_json: {
-        selectedCalc,
-        notes: saveCalcNotes || '',
-        entry_id: saveEntryId ? String(saveEntryId) : null,
-        timestamp: new Date().toISOString()
-      },
+      input_json: inputSnapshot,
       output_json: calcResult,
-      project_id: saveProjectId ? String(saveProjectId) : null
+      project_id: chosenProjId ? String(chosenProjId) : null
     });
 
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
       setSaveModalOpen(false);
-    }, 1500);
+    }, 1200);
   };
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -782,28 +842,68 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
         </div>
       )}
 
-      {embedded && (
-        <div className="flex items-center justify-between bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
-          <div>
-            <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-              <Calculator className="w-4 h-4 text-teal-600" />
-              Scientific Calculators & Analytical Engines
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Perform calculations and save results directly to this project's ledger.
-            </p>
+      {embedded ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
+              <Calculator className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
+                Scientific Calculators & Analytical Engines
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Calculations in this view are strictly bound and logged to this research project.
+              </p>
+            </div>
           </div>
-          <button
-            onClick={() => setActiveView(activeView === 'calculator' ? 'ledger' : 'calculator')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer border ${
-              activeView === 'ledger'
-                ? 'bg-teal-600 text-white border-teal-600'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Calculation Ledger ({calcHistory?.filter(h => String(h.project_id) === String(defaultProjectId))?.length || 0})</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveView('calculator')}
+              className={`px-3.5 py-2 rounded-xl font-bold text-xs transition-all cursor-pointer border ${
+                activeView === 'calculator'
+                  ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              Calculators
+            </button>
+            <button
+              onClick={() => setActiveView('ledger')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs transition-all cursor-pointer border ${
+                activeView === 'ledger'
+                  ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Project History ({calcHistory?.filter(h => String(h.project_id) === String(defaultProjectId))?.length || 0})</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Project Scope:</span>
+            <select
+              value={selectedProjectId}
+              onChange={(e) => {
+                setSelectedProjectId(e.target.value);
+                setSaveProjectId(e.target.value);
+              }}
+              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500 cursor-pointer"
+            >
+              <option value="">No Project Selected (General)</option>
+              {(projects || []).map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.code} — {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="text-[11px] text-slate-500 font-medium">
+            Calculations performed can be saved with full inputs and verified outputs to the project audit trail.
+          </div>
         </div>
       )}
 
@@ -873,70 +973,134 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
                 InveniqLab Calculation Ledger & Audit Trail
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Saved calculation history can be associated with your research projects and notebook entries.
+                {embedded
+                  ? `Viewing calculation history strictly bound to this research project.`
+                  : 'Historical audit trail of all precision calculations across your projects and experiments.'}
               </p>
             </div>
-            <button
-              onClick={() => setActiveView('calculator')}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-600 hover:text-teal-700 cursor-pointer"
-            >
-              <span>Back to Calculators</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-3">
+              {!embedded && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase">Filter Project:</span>
+                  <select
+                    value={ledgerProjectFilter}
+                    onChange={(e) => setLedgerProjectFilter(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Projects</option>
+                    {(projects || []).map(p => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <button
+                onClick={() => setActiveView('calculator')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-teal-700 transition-colors cursor-pointer"
+              >
+                <span>Back to Calculators</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {(calcHistory || []).length === 0 ? (
-            <div className="p-12 text-center text-slate-400 space-y-3">
-              <Calculator className="w-12 h-12 text-slate-300 mx-auto" />
-              <p className="text-sm font-bold text-slate-600">No calculations recorded in ledger yet</p>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                Run any scientific calculation and click <span className="font-bold text-teal-600">Save Calculation</span> to associate it with a project or experiment.
-              </p>
-            </div>
-          ) : (
-            <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
-              {calcHistory.map((item, idx) => (
-                <div key={item.id || idx} className="p-4 hover:bg-slate-50/70 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-slate-900">{item.calculator_name || item.type}</span>
-                      {item.project_id && (
-                        <span className="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-700 text-[10px] font-bold">
-                          Project #{item.project_id}
-                        </span>
-                      )}
-                      {item.input_json?.entry_id && (
-                        <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-700 text-[10px] font-bold">
-                          Experiment #{item.input_json.entry_id}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-slate-600 font-mono text-[11px]">{item.result || item.formula}</p>
-                    {(item.notes || item.input_json?.notes) && (
-                      <p className="text-slate-400 text-[11px] italic">Note: "{item.notes || item.input_json?.notes}"</p>
-                    )}
-                  </div>
+          {(() => {
+            const displayHistory = (calcHistory || []).filter(item => {
+              if (embedded) {
+                return String(item.project_id) === String(defaultProjectId);
+              }
+              if (ledgerProjectFilter !== 'all') {
+                return String(item.project_id) === String(ledgerProjectFilter);
+              }
+              return true;
+            });
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {item.created_at ? new Date(item.created_at).toLocaleString() : 'Saved entry'}
-                    </span>
-                    <button
-                      onClick={() => handleCopy(item.result || item.formula, `ledger-${idx}`)}
-                      className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-teal-600 cursor-pointer"
-                      title="Copy result"
-                    >
-                      {copiedId === `ledger-${idx}` ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
+            if (displayHistory.length === 0) {
+              return (
+                <div className="p-12 text-center text-slate-400 space-y-3">
+                  <Calculator className="w-12 h-12 text-slate-300 mx-auto" />
+                  <p className="text-sm font-bold text-slate-600">
+                    {embedded
+                      ? "No calculations recorded for this project yet"
+                      : "No calculations found matching the selected filter"}
+                  </p>
+                  <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                    Perform any calculation in the calculator canvas and click <span className="font-bold text-teal-600">Save to Calculation Ledger</span> to log it with full inputs and formulas.
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            }
+
+            return (
+              <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
+                {displayHistory.map((item, idx) => {
+                  const associatedProject = (projects || []).find(p => String(p.id) === String(item.project_id));
+                  return (
+                    <div key={item.id || idx} className="p-4 hover:bg-slate-50/70 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold text-slate-900 text-sm">{item.calculator_name || item.type}</span>
+                          {associatedProject ? (
+                            <span className="px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold">
+                              {associatedProject.code} — {associatedProject.name}
+                            </span>
+                          ) : item.project_id ? (
+                            <span className="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-700 text-[10px] font-bold">
+                              Project #{item.project_id}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-medium">
+                              General Calculation
+                            </span>
+                          )}
+                          {item.input_json?.entry_id && (
+                            <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-700 text-[10px] font-bold">
+                              Experiment #{item.input_json.entry_id}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Detailed Result Output Highlight */}
+                        <div className="p-2.5 bg-slate-50 border border-slate-150 rounded-xl font-mono text-xs text-slate-800 flex items-center justify-between gap-2">
+                          <span className="font-bold text-teal-900 truncate">{item.result || item.formula}</span>
+                        </div>
+
+                        {(item.notes || item.input_json?.notes) && (
+                          <p className="text-slate-500 text-[11px] italic">Protocol Notes: "{item.notes || item.input_json?.notes}"</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {item.created_at ? new Date(item.created_at).toLocaleString() : 'Saved entry'}
+                        </span>
+                        <button
+                          onClick={() => setViewingDetailItem(item)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs transition-colors cursor-pointer border border-teal-200"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-teal-600" />
+                          <span>View Details</span>
+                        </button>
+                        <button
+                          onClick={() => handleCopy(item.result || item.formula, `ledger-${idx}`)}
+                          className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-teal-600 cursor-pointer"
+                          title="Copy result"
+                        >
+                          {copiedId === `ledger-${idx}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       ) : (
         /* ─────────────────────────────────────────────────────────────────────────────
@@ -2960,6 +3124,162 @@ export default function CalculatorsPage({ defaultProjectId = null, embedded = fa
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          DETAILED CALCULATION AUDIT & ANSWER MODAL
+      ───────────────────────────────────────────────────────────────────────────── */}
+      {viewingDetailItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-slate-950/50 backdrop-blur-xs"
+            onClick={() => setViewingDetailItem(null)}
+          />
+
+          <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl relative w-full max-w-2xl max-h-[88vh] overflow-y-auto p-6 sm:p-7 z-10 space-y-5">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between border-b border-slate-150 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0">
+                  <Calculator className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono uppercase font-bold text-teal-600 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
+                      {viewingDetailItem.type}
+                    </span>
+                    <span className="text-xs text-slate-400 font-mono">
+                      {viewingDetailItem.created_at ? new Date(viewingDetailItem.created_at).toLocaleString() : 'Saved Record'}
+                    </span>
+                  </div>
+                  <h3 className="font-black text-slate-900 text-lg mt-0.5">
+                    {viewingDetailItem.calculator_name || viewingDetailItem.type}
+                  </h3>
+                </div>
+              </div>
+              <button
+                onClick={() => setViewingDetailItem(null)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Project & Experiment Context */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-1">
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Associated Project</span>
+                <p className="font-extrabold text-slate-800">
+                  {(() => {
+                    const p = (projects || []).find(proj => String(proj.id) === String(viewingDetailItem.project_id));
+                    return p ? `${p.code} — ${p.name}` : viewingDetailItem.project_id ? `Project #${viewingDetailItem.project_id}` : 'General / Not Linked';
+                  })()}
+                </p>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-1">
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Experiment / Benchmark</span>
+                <p className="font-extrabold text-slate-800">
+                  {viewingDetailItem.input_json?.entry_id
+                    ? `Experiment #${viewingDetailItem.input_json.entry_id}`
+                    : 'Standard Benchmark'}
+                </p>
+              </div>
+            </div>
+
+            {/* Verified Calculation Output / Result */}
+            <div className="space-y-2">
+              <span className="text-[10px] font-bold uppercase text-teal-700 tracking-wider block">
+                Primary Calculation Result
+              </span>
+              <div className="p-4 bg-teal-50/70 border border-teal-200 rounded-2xl flex items-center justify-between gap-3">
+                <div className="font-mono font-bold text-sm text-teal-950">
+                  {viewingDetailItem.result || viewingDetailItem.formula}
+                </div>
+                <button
+                  onClick={() => handleCopy(viewingDetailItem.result || viewingDetailItem.formula, 'detail-copy')}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-100/60 text-xs font-bold text-teal-800 shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === 'detail-copy' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedId === 'detail-copy' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Detailed Parameters / Output Breakdown */}
+            {viewingDetailItem.output_json && typeof viewingDetailItem.output_json === 'object' && (
+              <div className="space-y-2">
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
+                  Detailed Metric Breakdown & Computed Outputs
+                </span>
+                <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-slate-50/40">
+                  {Object.entries(viewingDetailItem.output_json)
+                    .filter(([k]) => !['error', 'components', 'steps'].includes(k))
+                    .map(([key, value]) => (
+                      <div key={key} className="p-3 flex items-center justify-between gap-4">
+                        <span className="font-medium text-slate-600 capitalize">
+                          {key.replace(/([A-Z])/g, ' $1').toLowerCase()}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 text-right">
+                          {String(value)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Components Table if present (e.g. Mastermix, LAMP, PCR) */}
+            {viewingDetailItem.output_json?.components && Array.isArray(viewingDetailItem.output_json.components) && (
+              <div className="space-y-2">
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
+                  Reaction Mixture Components
+                </span>
+                <div className="border border-slate-200 rounded-2xl overflow-hidden text-xs">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-100 text-slate-600 font-bold text-[10px] uppercase">
+                      <tr>
+                        <th className="p-3">Reagent</th>
+                        <th className="p-3 text-right">Per Rxn</th>
+                        <th className="p-3 text-right">Total Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                      {viewingDetailItem.output_json.components.map((c, i) => (
+                        <tr key={i} className="hover:bg-slate-50">
+                          <td className="p-2.5 font-sans font-semibold text-slate-800">{c.name}</td>
+                          <td className="p-2.5 text-right text-slate-600">{c.perRxn || c.volume} µL</td>
+                          <td className="p-2.5 text-right font-bold text-teal-700">{c.total || c.volume} µL</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Protocol Notes */}
+            {(viewingDetailItem.notes || viewingDetailItem.input_json?.notes) && (
+              <div className="space-y-1 text-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
+                  Protocol Observations & Lab Notes
+                </span>
+                <div className="p-3 bg-amber-50/60 border border-amber-200/80 rounded-2xl text-amber-900 italic">
+                  "{viewingDetailItem.notes || viewingDetailItem.input_json?.notes}"
+                </div>
+              </div>
+            )}
+
+            {/* Modal Footer */}
+            <div className="pt-3 border-t border-slate-150 flex items-center justify-end">
+              <button
+                onClick={() => setViewingDetailItem(null)}
+                className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-colors cursor-pointer"
+              >
+                Close Audit View
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -193,8 +193,9 @@ export const auditLogsApi = {
 };
 
 export const calcHistoryApi = {
-  list: async () => {
-    return await api.get('/api/calculators/history');
+  list: async (projectId = null) => {
+    const url = projectId ? `/api/calculators/history?project_id=${encodeURIComponent(projectId)}` : '/api/calculators/history';
+    return await api.get(url);
   },
   create: async (calcData) => {
     return await api.post('/api/calculators/history', calcData);
