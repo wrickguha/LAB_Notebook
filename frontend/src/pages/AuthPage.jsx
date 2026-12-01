@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { authApi } from '../api/endpoints';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Beaker,
@@ -15,9 +16,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
-  Cpu,
-  KeyRound,
-  Fingerprint
+  KeyRound
 } from 'lucide-react';
 
 let turnstileScriptPromise;
@@ -59,17 +58,25 @@ export default function AuthPage() {
   const pendingCaptchaRef = useRef(null);
 
   // Tab state ('signin' | 'signup')
-  const [activeTab, setActiveTab] = useState(searchParams.get('signup') === 'true' ? 'signup' : 'signin');
+  const [activeTab, setActiveTab] = useState(
+    searchParams.get('signup') === 'true' ? 'signup' : 'signin'
+  );
 
   // Form input states
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') || '');
   const [password, setPassword] = useState('');
+  const [passwordResetMode, setPasswordResetMode] = useState(searchParams.get('reset') === '1');
+  const [resetCodeSent, setResetCodeSent] = useState(searchParams.get('reset') === '1');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Principal Investigator');
   const [institution, setInstitution] = useState('');
   const [lab, setLab] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
   const settleCaptcha = (error, token) => {
@@ -117,12 +124,6 @@ export default function AuthPage() {
     });
   };
 
-  // Sync tab with URL parameters
-  useEffect(() => {
-    const isSignup = searchParams.get('signup') === 'true';
-    setActiveTab(isSignup ? 'signup' : 'signin');
-  }, [searchParams]);
-
   const validateEmail = (val) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
   };
@@ -139,7 +140,20 @@ export default function AuthPage() {
       setValidationError('Please enter a valid institutional email address.');
       return;
     }
-    if (!password || (activeTab === 'signup' && password.length < 8)) {
+    if (passwordResetMode && resetCodeSent) {
+      if (!resetCode.trim()) {
+        setValidationError('Enter the verification code from your email.');
+        return;
+      }
+      if (newPassword.length < 8) {
+        setValidationError('Your new password must be at least 8 characters.');
+        return;
+      }
+      if (newPassword !== passwordConfirmation) {
+        setValidationError('The password confirmation does not match.');
+        return;
+      }
+    } else if (!passwordResetMode && (!password || (activeTab === 'signup' && password.length < 8))) {
       setValidationError(activeTab === 'signup'
         ? 'Password must be at least 8 characters.'
         : 'Password is required.');
@@ -155,6 +169,30 @@ export default function AuthPage() {
 
     setLoading(true);
     try {
+      if (passwordResetMode) {
+        if (!resetCodeSent) {
+          const response = await authApi.requestPasswordReset(email.trim());
+          setResetCodeSent(true);
+          setStatusMessage(response.message || 'If an account matches that email, a password reset code has been sent.');
+        } else {
+          const response = await authApi.resetPassword({
+            email: email.trim(),
+            code: resetCode.trim(),
+            password: newPassword,
+            passwordConfirmation,
+          });
+          setPasswordResetMode(false);
+          setResetCodeSent(false);
+          setActiveTab('signin');
+          setPassword('');
+          setResetCode('');
+          setNewPassword('');
+          setPasswordConfirmation('');
+          setStatusMessage(response.message || 'Your password has been updated. Sign in with your new password.');
+        }
+        return;
+      }
+
       const captchaToken = await requestCaptchaToken();
       if (activeTab === 'signup') {
         await login({
@@ -214,17 +252,23 @@ export default function AuthPage() {
           
           <div className="space-y-1.5">
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {activeTab === 'signin' ? 'Sign in to your lab' : 'Create investigator account'}
+              {passwordResetMode
+                ? resetCodeSent ? 'Choose a new password' : 'Reset your password'
+                : activeTab === 'signin' ? 'Sign in to your lab' : 'Create investigator account'}
             </h1>
             <p className="text-xs text-slate-500 leading-relaxed">
-              {activeTab === 'signin'
+              {passwordResetMode
+                ? resetCodeSent
+                  ? 'Enter the verification code sent to your institutional email and choose a new password.'
+                  : 'We will email you a verification code to securely reset your password.'
+                : activeTab === 'signin'
                 ? 'Enter your institutional credentials to access your active experiment ledgers.'
                 : 'Create an account for saved research notes, project tracking, and scientific calculators.'}
             </p>
           </div>
 
           {/* Segmented Switcher */}
-          <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/70 relative">
+          {!passwordResetMode && <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/70 relative">
             <button
               type="button"
               onClick={() => {
@@ -259,7 +303,22 @@ export default function AuthPage() {
                 left: activeTab === 'signin' ? '4px' : 'calc(50% + 2px)'
               }}
             />
-          </div>
+          </div>}
+
+          {passwordResetMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordResetMode(false);
+                setResetCodeSent(false);
+                setValidationError('');
+                setStatusMessage('');
+              }}
+              className="text-xs text-teal-700 font-bold hover:underline cursor-pointer"
+            >
+              ← Back to sign in
+            </button>
+          )}
 
           {/* Validation Alert */}
           <AnimatePresence mode="wait">
@@ -276,11 +335,18 @@ export default function AuthPage() {
             )}
           </AnimatePresence>
 
+          {statusMessage && (
+            <div className="p-3.5 bg-teal-50 border border-teal-200 rounded-2xl flex items-start gap-2.5 text-xs text-teal-800 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+              <span>{statusMessage}</span>
+            </div>
+          )}
+
           {/* Auth Form */}
           <form onSubmit={handleSubmit} className="space-y-4 text-xs text-slate-700">
-            {captchaSiteKey && <div ref={captchaContainerRef} aria-hidden="true" />}
+            {!passwordResetMode && captchaSiteKey && <div ref={captchaContainerRef} aria-hidden="true" />}
             
-            {activeTab === 'signup' && (
+            {!passwordResetMode && activeTab === 'signup' && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
@@ -382,14 +448,72 @@ export default function AuthPage() {
                   required
                   placeholder="scientist@institution.edu"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setStatusMessage('');
+                  }}
+                  readOnly={passwordResetMode && resetCodeSent && Boolean(email)}
                   className="w-full bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-base text-slate-800 focus-ring font-medium"
                 />
               </div>
             </div>
 
+            {passwordResetMode && resetCodeSent && (
+              <>
+                <div>
+                  <label htmlFor="reset-code" className="block text-[10px] font-mono font-bold text-slate-500 uppercase mb-1 tracking-wider">
+                    Email Verification Code <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      id="reset-code"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      placeholder="6-character code"
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                      className="w-full bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-base text-slate-800 focus-ring font-medium tracking-widest"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="new-password" className="block text-[10px] font-mono font-bold text-slate-500 uppercase mb-1 tracking-wider">
+                    New Password <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="password"
+                    id="new-password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-base text-slate-800 focus-ring font-medium"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="confirm-password" className="block text-[10px] font-mono font-bold text-slate-500 uppercase mb-1 tracking-wider">
+                    Confirm New Password <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="password"
+                    id="confirm-password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                    value={passwordConfirmation}
+                    onChange={(e) => setPasswordConfirmation(e.target.value)}
+                    className="w-full bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-base text-slate-800 focus-ring font-medium"
+                  />
+                </div>
+              </>
+            )}
+
             {/* Password */}
-            <div>
+            {!passwordResetMode && <div>
               <div className="flex justify-between items-center mb-1">
                 <label htmlFor="password" className="block text-[10px] font-mono font-bold text-slate-500 uppercase tracking-wider">
                   Password <span className="text-rose-500">*</span>
@@ -398,7 +522,13 @@ export default function AuthPage() {
                   <button
                     type="button"
                     className="text-[10px] text-teal-600 font-bold hover:underline cursor-pointer"
-                    onClick={() => setValidationError('Please contact your institutional lab admin to reset credentials.')}
+                    onClick={() => {
+                      setPasswordResetMode(true);
+                      setResetCodeSent(false);
+                      setValidationError('');
+                      setStatusMessage('');
+                      setPassword('');
+                    }}
                   >
                     Forgot Password?
                   </button>
@@ -426,7 +556,7 @@ export default function AuthPage() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-            </div>
+            </div>}
 
             {/* Submit Button */}
             <button
@@ -437,11 +567,13 @@ export default function AuthPage() {
               {loading ? (
                 <span className="flex items-center gap-2">
                   <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Verifying Credentials...</span>
+                  <span>{passwordResetMode ? 'Please wait...' : 'Verifying Credentials...'}</span>
                 </span>
               ) : (
                 <span className="flex items-center gap-1.5">
-                  <span>{activeTab === 'signin' ? 'Sign In to Workspace' : 'Initialize Lab Account'}</span>
+                  <span>{passwordResetMode
+                    ? resetCodeSent ? 'Update Password' : 'Send Verification Code'
+                    : activeTab === 'signin' ? 'Sign In to Workspace' : 'Initialize Lab Account'}</span>
                   <ArrowRight className="w-4 h-4 ml-1" />
                 </span>
               )}

@@ -23,6 +23,19 @@ export const authApi = {
       return await api.post('/api/auth/signin', payload);
     }
   },
+  requestPasswordReset: async (email) => {
+    await api.get('/api/csrf-cookie');
+    return await api.post('/api/auth/forgot-password', { email });
+  },
+  resetPassword: async ({ email, code, password, passwordConfirmation }) => {
+    await api.get('/api/csrf-cookie');
+    return await api.post('/api/auth/reset-password', {
+      email,
+      code,
+      password,
+      password_confirmation: passwordConfirmation,
+    });
+  },
   logout: async () => {
     return await api.post('/api/auth/logout');
   },
