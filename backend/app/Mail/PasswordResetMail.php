@@ -3,16 +3,11 @@
 namespace App\Mail;
 
 use App\Models\User;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class PasswordResetMail extends Mailable
+class PasswordResetMail extends InveniqlabMailable
 {
-    use Queueable, SerializesModels;
-
     public function __construct(
         public User $user,
         public string $resetCode,
@@ -22,19 +17,28 @@ class PasswordResetMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'InveniqLab — Password Reset Request',
+            from: $this->senderAddress(),
+            subject: 'Inveniqlab — Password Reset Verification Code',
         );
     }
 
     public function content(): Content
     {
         return new Content(
-            view: 'emails.password-reset',
-            with: [
-                'user'      => $this->user,
-                'resetCode' => $this->resetCode,
-                'resetUrl'  => $this->resetUrl,
-            ],
+            view: 'emails.auth.password-reset',
+            text: 'emails.auth.password-reset-text',
+            with: array_merge(
+                $this->sharedData(
+                    'Security Verification',
+                    'Use your one-time verification code to reset your Inveniqlab password.',
+                    false
+                ),
+                [
+                    'user' => $this->user,
+                    'resetCode' => $this->resetCode,
+                    'resetUrl' => $this->resetUrl,
+                ]
+            ),
         );
     }
 }

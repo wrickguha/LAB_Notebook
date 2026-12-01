@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\SecurityAlertMail;
 use App\Models\User;
+use App\Services\EmailDispatchService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -26,8 +28,34 @@ class UserController extends Controller
             'theme_preference' => ['sometimes', 'in:light,dark'],
         ]);
 
+        $previousEmail = $user->email;
+
+        if (isset($validated['email'])) {
+            $validated['email'] = strtolower(trim($validated['email']));
+        }
+
         $user->fill($validated);
         $user->save();
+
+        if (isset($validated['email']) && $validated['email'] !== strtolower((string) $previousEmail)) {
+            EmailDispatchService::send(
+                $previousEmail,
+                new SecurityAlertMail(
+                    $user,
+                    'Account Email Address Updated',
+                    'You are receiving this security notice because the primary email address on your Inveniqlab account was changed.',
+                    'Email Change Details',
+                    [
+                        'Previous Email' => $previousEmail,
+                        'Updated Email' => $user->email,
+                        'Updated At' => now()->toDayDateTimeString(),
+                        'IP Address' => $request->ip() ?: 'Unavailable',
+                    ]
+                ),
+                "email_changed:{$user->id}:" . sha1($previousEmail . '->' . $user->email),
+                300
+            );
+        }
 
         return response()->json([
             'id'               => $user->id,

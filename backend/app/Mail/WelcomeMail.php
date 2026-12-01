@@ -3,36 +3,41 @@
 namespace App\Mail;
 
 use App\Models\User;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class WelcomeMail extends Mailable
+class WelcomeMail extends InveniqlabMailable implements ShouldQueue
 {
-    use Queueable, SerializesModels;
-
     public function __construct(public User $user, public ?string $actionUrl = null)
     {
-        $this->actionUrl = $this->actionUrl ?? config('app.url');
+        $this->actionUrl = $this->actionUrl ?? rtrim((string) config('app.url'), '/') . '/dashboard';
     }
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: 'Welcome to InveniqLab — Research Management & Lab Notebook',
+            from: $this->senderAddress(),
+            subject: 'Welcome to Inveniqlab — Your Research Workspace is Ready',
         );
     }
 
     public function content(): Content
     {
         return new Content(
-            view: 'emails.welcome',
-            with: [
-                'user'      => $this->user,
-                'actionUrl' => $this->actionUrl,
-            ],
+            view: 'emails.auth.welcome',
+            text: 'emails.auth.welcome-text',
+            with: array_merge(
+                $this->sharedData(
+                    'Account Onboarding',
+                    'Your Inveniqlab researcher workspace is configured and ready.',
+                    false
+                ),
+                [
+                    'user' => $this->user,
+                    'actionUrl' => $this->actionUrl,
+                ]
+            ),
         );
     }
 }

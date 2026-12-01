@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\NotebookEntrySigned;
+use App\Mail\NotebookCreatedMail;
 use App\Models\AuditLog;
 use App\Models\NotebookEntry;
 use App\Models\NotebookFolder;
 use App\Models\Project;
+use App\Services\EmailDispatchService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -110,6 +113,8 @@ class NotebookController extends Controller
             if (!Gate::forUser(Auth::user())->allows('view', $project)) {
                 return response()->json(['message' => 'You do not have access to the selected project.'], 403);
             }
+        } else {
+            $project = null;
         }
 
         $entry = NotebookEntry::create([
@@ -133,6 +138,15 @@ class NotebookController extends Controller
             'status'    => 'Verified',
             'timestamp' => now()->toIso8601String(),
         ]);
+
+        if (Auth::user()) {
+            EmailDispatchService::send(
+                Auth::user()->email,
+                new NotebookCreatedMail(Auth::user(), $entry, $project),
+                "notebook_created:{$entry->id}",
+                300
+            );
+        }
 
         return response()->json($this->serializeEntry($entry), 201);
     }
@@ -245,6 +259,8 @@ class NotebookController extends Controller
             $entry->id,
             'notebook_entry'
         );
+
+        NotebookEntrySigned::dispatch($entry, Auth::user(), $entry->project);
 
         return response()->json($this->serializeEntry($entry->load('signer')));
     }

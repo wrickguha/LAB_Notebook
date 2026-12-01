@@ -2,15 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\PasswordResetCompleted;
 use App\Mail\PasswordResetMail;
 use App\Mail\WelcomeMail;
 use App\Models\User;
 use App\Services\CaptchaService;
+use App\Services\EmailDispatchService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -61,9 +62,12 @@ class AuthController extends Controller
                 'account'
             );
 
-            if (filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
-                Mail::to($user->email)->send(new WelcomeMail($user));
-            }
+            EmailDispatchService::send(
+                $user->email,
+                new WelcomeMail($user),
+                "welcome:{$user->id}",
+                300
+            );
         } catch (\Throwable $e) {
             // Log but don't fail registration
             \Illuminate\Support\Facades\Log::warning('Welcome notification/email issue: ' . $e->getMessage());
@@ -150,13 +154,14 @@ class AuthController extends Controller
             $user->password_reset_expires_at = now()->addHour();
             $user->save();
 
-            $resetUrl = url('/auth?reset=1&email=' . urlencode($user->email));
+            $resetUrl = rtrim((string) config('app.url'), '/') . '/auth?reset=1&email=' . urlencode($user->email);
 
-            try {
-                Mail::to($user->email)->send(new PasswordResetMail($user, $resetCode, $resetUrl));
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::error('Password reset email failed: ' . $e->getMessage());
-            }
+            EmailDispatchService::send(
+                $user->email,
+                new PasswordResetMail($user, $resetCode, $resetUrl),
+                "password_reset:{$user->id}:" . substr((string) $user->password_reset_code, 0, 16),
+                30
+            );
         }
 
         // Always return generic success to prevent email enumeration
@@ -198,6 +203,8 @@ class AuthController extends Controller
             'Your account password was updated successfully at ' . now()->toDayDateTimeString(),
             'security'
         );
+
+        PasswordResetCompleted::dispatch($user, $request->ip());
 
         return response()->json(['message' => 'Password has been successfully updated.']);
     }

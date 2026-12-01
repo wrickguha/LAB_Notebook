@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\ProjectAccessGrantedMail;
+use App\Events\ProjectAccessRevoked;
+use App\Events\ProjectShared;
+use App\Mail\ProjectArchivedMail;
+use App\Mail\ProjectCreatedMail;
+use App\Mail\ProjectUpdatedMail;
 use App\Models\Project;
 use App\Models\ProjectMilestone;
 use App\Models\ResearchProjectAccess;
 use App\Models\User;
+use App\Services\EmailDispatchService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -113,6 +117,15 @@ class ProjectController extends Controller
             'project'
         );
 
+        if (Auth::user()) {
+            EmailDispatchService::send(
+                Auth::user()->email,
+                new ProjectCreatedMail(Auth::user(), $project),
+                "project_created:{$project->id}",
+                300
+            );
+        }
+
         return response()->json($this->serializeProject($project->load(['milestones', 'accessList.user', 'user']), $userId), 201);
     }
 
@@ -142,6 +155,7 @@ class ProjectController extends Controller
             'members'     => ['nullable', 'array'],
         ]);
 
+        $previousStatus = $project->status;
         $oldBanner = $project->banner;
         $banner = array_key_exists('banner', $validated)
             ? $this->processBanner($validated['banner'])
@@ -183,11 +197,17 @@ class ProjectController extends Controller
             }
         }
 
+        $isArchivedTransition = strcasecmp((string) $project->status, 'Archived') === 0
+            && strcasecmp((string) $previousStatus, 'Archived') !== 0;
+
         $this->notifyCollaborators(
             $project,
             $userId,
-            'Research project updated',
-            "Project \"{$project->name}\" was updated."
+            $isArchivedTransition ? 'Research project archived' : 'Research project updated',
+            $isArchivedTransition
+                ? "Project \"{$project->name}\" was archived."
+                : "Project \"{$project->name}\" was updated.",
+            $isArchivedTransition
         );
 
         return response()->json($this->serializeProject($project->load(['milestones', 'accessList.user', 'user']), $userId));
@@ -333,28 +353,13 @@ class ProjectController extends Controller
         $levels = [1 => 'Viewer', 2 => 'Editor', 3 => 'Administrator'];
         $levelName = $levels[$validated['access_level']];
 
-        // Send In-app notification
-        NotificationService::send(
-            $targetUser->id,
-            'Project Access Granted',
-            Auth::user()->name . " granted you {$levelName} permissions on project \"{$project->name}\".",
-            'project',
-            $project->id,
-            'project'
+        ProjectShared::dispatch(
+            $project,
+            $targetUser,
+            Auth::user(),
+            $levelName,
+            (int) $validated['access_level']
         );
-
-        // Send Email
-        try {
-            Mail::to($targetUser->email)->send(new ProjectAccessGrantedMail(
-                $targetUser,
-                Auth::user(),
-                $project,
-                $levelName,
-                url("/dashboard")
-            ));
-        } catch (\Throwable $e) {
-            // Ignore mail failure
-        }
 
         return response()->json([
             'message' => "Access granted successfully to {$targetUser->name}.",
@@ -377,12 +382,7 @@ class ProjectController extends Controller
             ->where('user_id', $user->id)
             ->delete();
 
-        NotificationService::send(
-            $user->id,
-            'Project Access Revoked',
-            "Your access to project \"{$project->name}\" was removed.",
-            'project'
-        );
+        ProjectAccessRevoked::dispatch($project, $user, Auth::user());
 
         return response()->json(['message' => 'Access revoked successfully.']);
     }
@@ -457,13 +457,22 @@ class ProjectController extends Controller
         ];
     }
 
-    private function notifyCollaborators(Project $project, int $actorId, string $title, string $message): void
-    {
+    private function notifyCollaborators(
+        Project $project,
+        int $actorId,
+        string $title,
+        string $message,
+        bool $isArchived = false
+    ): void {
         $recipientIds = $project->accessList()
             ->pluck('user_id')
             ->push($project->user_id)
             ->unique()
             ->reject(fn ($recipientId) => (int) $recipientId === $actorId);
+
+        if ($recipientIds->isEmpty()) {
+            return;
+        }
 
         foreach ($recipientIds as $recipientId) {
             NotificationService::send(
@@ -475,6 +484,24 @@ class ProjectController extends Controller
                 'project'
             );
         }
+
+        $actor = Auth::user();
+        if (!$actor) {
+            return;
+        }
+
+        $recipients = User::whereIn('id', $recipientIds->all())->get();
+        $projectUrl = rtrim((string) config('app.url'), '/') . '/dashboard';
+
+        EmailDispatchService::sendMany(
+            $recipients,
+            fn (User $recipient) => $isArchived
+                ? new ProjectArchivedMail($recipient, $actor, $project, $projectUrl)
+                : new ProjectUpdatedMail($recipient, $actor, $project, $message, $projectUrl),
+            fn (User $recipient) => ($isArchived ? 'project_archived:' : 'project_updated:')
+                . $project->id . ':' . $recipient->id . ':' . md5($message . ($project->updated_at?->toISOString() ?? '')),
+            60
+        );
     }
 
     protected function processBanner(?string $banner): ?string

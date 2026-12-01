@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ResourceSharedMail;
 use App\Models\SharedResource;
+use App\Models\User;
+use App\Services\EmailDispatchService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -36,6 +39,10 @@ class ResourceController extends Controller
             'last_modified' => now()->toDateString(),
         ]);
 
+        foreach ($resource->shared_with ?? [] as $entry) {
+            $this->notifySharedEntry($resource, (string) $entry);
+        }
+
         return response()->json($this->serializeResource($resource));
     }
 
@@ -52,17 +59,61 @@ class ResourceController extends Controller
 
         $existing = $resource->shared_with ?? [];
         $updated = [];
+        $matched = false;
 
         foreach ($existing as $entry) {
             $name = explode(' (', $entry)[0];
-            $updated[] = $name === $validated['targetUser'] ? $validated['targetUser'] . ' (' . $validated['newLevel'] . ')' : $entry;
+            if ($name === $validated['targetUser']) {
+                $newEntry = $validated['targetUser'] . ' (' . $validated['newLevel'] . ')';
+                $updated[] = $newEntry;
+                $matched = true;
+            } else {
+                $updated[] = $entry;
+            }
+        }
+
+        if (!$matched) {
+            $updated[] = $validated['targetUser'] . ' (' . $validated['newLevel'] . ')';
         }
 
         $resource->shared_with = $updated;
         $resource->last_modified = now()->toDateString();
         $resource->save();
 
+        $this->notifySharedEntry($resource, $validated['targetUser'] . ' (' . $validated['newLevel'] . ')');
+
         return response()->json($this->serializeResource($resource));
+    }
+
+    protected function notifySharedEntry(SharedResource $resource, string $entry): void
+    {
+        $parts = explode(' (', $entry, 2);
+        $targetIdentifier = trim($parts[0]);
+        $permissionLevel = isset($parts[1]) ? rtrim(trim($parts[1]), ')') : 'Viewer';
+
+        if (!filter_var($targetIdentifier, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        $recipient = User::where('email', strtolower($targetIdentifier))->first();
+        if (!$recipient || $recipient->id === Auth::id()) {
+            return;
+        }
+
+        EmailDispatchService::send(
+            $recipient->email,
+            new ResourceSharedMail(
+                $recipient->name,
+                $resource->name,
+                $resource->type ?: 'Resource',
+                Auth::user()?->name ?? ($resource->owner ?: 'Researcher'),
+                $permissionLevel ?: 'Viewer',
+                $resource->last_modified ?: now()->toDateString(),
+                rtrim((string) config('app.url'), '/') . '/dashboard'
+            ),
+            "resource_shared:{$resource->id}:{$recipient->id}:{$permissionLevel}",
+            60
+        );
     }
 
     protected function serializeResource(object $resource): array

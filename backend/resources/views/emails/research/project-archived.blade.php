@@ -1,0 +1,31 @@
+@extends('emails.layouts.master')
+
+@section('content')
+  <h2 style="margin:0 0 14px 0;font-size:20px;font-weight:800;color:#0f172a;line-height:1.3;">
+    Research Project Archived
+  </h2>
+
+  <p style="margin:0 0 14px 0;">
+    Hello {{ $recipient->name }},
+  </p>
+
+  <p style="margin:0 0 14px 0;">
+    You are receiving this notification because <strong>{{ $actor->name }}</strong> updated the status of the
+    following shared research project to <strong>Archived</strong>.
+  </p>
+
+  <x-email::info-card
+    :eyebrow="$project->code"
+    :title="$project->name"
+    :rows="[
+      'Status' => 'Archived',
+      'Archived By' => $actor->name,
+      'Progress' => $project->progress . '%',
+    ]"
+  />
+
+  <x-email::button
+    :url="$projectUrl"
+    label="Review Archived Project"
+  />
+@endsection
